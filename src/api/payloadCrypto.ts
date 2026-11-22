@@ -7,7 +7,17 @@
 // anything between the browser and the API see only {"iv", "data"} ciphertext.
 //
 // The matching server code is config/payload_crypto.php in the backend.
-import API_BASE from './config'
+
+// This public key matches the backend private key. Update it when that key pair is rotated.
+const SERVER_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
+MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAv5CKiJWf1/rcKJleJWkI
+wT3fUmw+tsvOO+Qgbf47+dmUe0Zk0iPu4zix/ouNpEUSAfN0NWlvs4F4zRSoA7rI
+LgtxsZ79tgqQVQx+uJ+ROIqqgJvPjLl9hZdUA58YXhBjCkVLyD+Xdf8SWNyqdrT6
+83q8ncAV/FIaeQl847xH7hNgPPqcDD2NJq4ile/4FSrlDTtl3+U2uG23YslVxmHH
+4DjO6daU+4mliA6IRX7xQFFWmK1QuiXkzYEZCYcOWp/Miqw//CLxPlBUUDOlaUim
+y/CoTNzSfsRT4GofbzaCuir9agD6eLeN/k/RhLJNFdFBOUYh7laNTwB2+RT1o3oM
+aQIDAQAB
+-----END PUBLIC KEY-----`
 
 export interface PayloadSession {
   /** RSA-encrypted AES key, base64 (sent as X-AQMS-Key) */
@@ -48,30 +58,14 @@ const subtle = (): SubtleCrypto => {
 
 let serverKey: Promise<CryptoKey> | null = null
 
-// The server's RSA public key, fetched once and reused
+// Import the bundled public key once; the public key is safe to include in the client.
 function getServerKey(): Promise<CryptoKey> {
   if (!serverKey) {
-    serverKey = (async () => {
-      const headers = new Headers({ 'X-Requested-With': 'AQMS' })
-      if (API_BASE.includes('ngrok')) headers.set('ngrok-skip-browser-warning', 'true')
-      const response = await fetch(`${API_BASE}/crypto/public-key`, { headers })
-      const body: unknown = await response.json().catch(() => null)
-      const pem = (body as { data?: { key?: unknown } } | null)?.data?.key
-      if (!response.ok || typeof pem !== 'string') {
-        throw new Error('Could not set up a secure connection to the server.')
-      }
-      const der = fromBase64(pem.replace(/-----[^-]+-----/g, '').replace(/\s+/g, ''))
-      // SHA-1 is what PHP's OAEP padding uses; RSA-OAEP with SHA-1 is still secure for key wrapping
-      return subtle().importKey('spki', der, { name: 'RSA-OAEP', hash: 'SHA-1' }, false, ['encrypt'])
-    })()
-    serverKey.catch(() => { serverKey = null })   // allow a retry after a network error
+    const der = fromBase64(SERVER_PUBLIC_KEY.replace(/-----[^-]+-----/g, '').replace(/\s+/g, ''))
+    // SHA-1 is what PHP's OAEP padding uses; RSA-OAEP with SHA-1 is still secure for key wrapping.
+    serverKey = subtle().importKey('spki', der, { name: 'RSA-OAEP', hash: 'SHA-1' }, false, ['encrypt'])
   }
   return serverKey
-}
-
-// Forget the cached public key (the server's key pair was replaced)
-export function resetServerKey(): void {
-  serverKey = null
 }
 
 export async function newPayloadSession(): Promise<PayloadSession> {

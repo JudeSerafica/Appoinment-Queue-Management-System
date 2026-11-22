@@ -1,5 +1,5 @@
 import API_BASE from './config'
-import { isEnvelope, newPayloadSession, openEnvelope, resetServerKey, sealBody } from './payloadCrypto'
+import { isEnvelope, newPayloadSession, openEnvelope, sealBody } from './payloadCrypto'
 
 type JsonRecord = Record<string, unknown>
 
@@ -128,7 +128,6 @@ async function request<T>(
   path: string,
   init: RequestOptions,
   select: (data: unknown) => T,
-  retried = false,
 ): Promise<ApiResult<T>> {
   const method = init.method ?? 'GET'
   // A new AES key for this request, wrapped with the server's RSA key (see payloadCrypto.ts)
@@ -178,10 +177,8 @@ async function request<T>(
 
   if (isEnvelope(body)) {
     body = await openEnvelope(session, body)
-  } else if (isRecord(body) && body.code === 'payload_key' && !retried) {
-    // The server's key pair was replaced: fetch the new public key and try once more
-    resetServerKey()
-    return request(path, init, select, true)
+  } else if (isRecord(body) && body.code === 'payload_key') {
+    throw new Error('The application encryption key is out of date. Update the app and try again.')
   }
 
   const envelope = requiredRecord(body, 'API')
