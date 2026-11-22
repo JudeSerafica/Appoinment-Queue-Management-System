@@ -41,7 +41,6 @@ function AdminLogin({ onLogin }: AdminLoginProps) {
         // The session token is stored by the browser as an HttpOnly cookie;
         // only non-secret display info is kept here
         localStorage.setItem('user', JSON.stringify({
-          id: userData.id,
           name: userData.name,
           role: userData.role,
         }))

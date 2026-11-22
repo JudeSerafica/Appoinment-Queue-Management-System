@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import { createContext, useContext, useState, ReactNode } from 'react';
 import {
   getServices, ServiceData,
   updateService as apiUpdateService,
@@ -31,6 +31,7 @@ export function ServicesProvider({ children }: { children: ReactNode }) {
   const [services, setServices] = useState<Service[]>([]);
   const [loading, setLoading] = useState(true);
 
+  // Services are only visible to signed-in users, so the dashboards call this when they open
   const fetchServices = async () => {
     setLoading(true);
     try {
@@ -51,8 +52,6 @@ export function ServicesProvider({ children }: { children: ReactNode }) {
       setLoading(false);
     }
   };
-
-  useEffect(() => { fetchServices(); }, []);
 
   const addService = (newService: Omit<Service, 'id'>) => {
     const service: Service = {

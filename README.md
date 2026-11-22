@@ -39,6 +39,8 @@ Appointment statuses: `Pending → Confirmed → Serving → Completed`, or `Can
 | Passwords | Hashed with **bcrypt** (`password_hash`). Never stored or returned in plain text. |
 | Personal data | **Email, phone number and appointment notes are encrypted** in the database with **AES-256-GCM**. Each value has a random IV; the GCM tag detects tampering. The key lives in `.env`, not in code. |
 | Email lookup | Login finds the user by an **HMAC-SHA256** hash of the email, so emails do not have to be decrypted to search. |
+| Payload encryption | Every request uses a new **AES-256-GCM** key, wrapped with the API's **RSA-OAEP** public key and sent in `X-AQMS-Key`. Request bodies and all responses are encrypted with it, so the Network tab only shows `{"iv","data"}`. Bodies carry a timestamp and are rejected after 5 minutes. Code: [src/api/payloadCrypto.ts](src/api/payloadCrypto.ts) and the backend's `config/payload_crypto.php`. |
+| Services and slots | Visible only after login; the API returns 401 to visitors who are not signed in. |
 | Session | Signed **JWT (HS256)** stored in an **HttpOnly cookie**. JavaScript cannot read it, so an XSS script cannot steal it. Expiry is set by `JWT_EXPIRY`. |
 | Brute force | After **5 failed logins**, the account is **locked for 15 minutes**. Failures for unknown emails are counted too, so attackers cannot tell which emails exist. |
 | CORS | Only origins listed in `ALLOWED_ORIGINS` may call the API from a browser. |

@@ -1,6 +1,5 @@
 import { useNavigate } from 'react-router-dom'
-import { FaCalendarCheck, FaUserClock, FaTachometerAlt, FaClock } from "react-icons/fa";
-import { useServices } from '../../contexts/ServicesContext'
+import { FaCalendarCheck, FaUserClock, FaTachometerAlt } from "react-icons/fa";
 import './Landing.css'
 
 const STEPS = [
@@ -30,8 +29,6 @@ const FAQS = [
 
 function Landing() {
   const navigate = useNavigate()
-  const { getActiveServices, loading } = useServices()
-  const services = getActiveServices()
 
   return (
     <div className="landing">
@@ -91,29 +88,6 @@ function Landing() {
             </li>
           ))}
         </ol>
-      </section>
-
-      <section className="landing-section services-preview">
-        <h2 className="section-title">Available Services</h2>
-        <p className="section-subtitle">Services you can book right now</p>
-        {loading ? (
-          <div className="services-preview-grid">
-            {[1, 2, 3].map(i => <div key={i} className="skeleton" style={{ height: 90 }} />)}
-          </div>
-        ) : services.length === 0 ? (
-          <p className="section-subtitle">No services are available at the moment. Please check back later.</p>
-        ) : (
-          <div className="services-preview-grid stagger">
-            {services.map(service => (
-              <div key={service.id} className="service-preview-card">
-                <h3>{service.name}</h3>
-                {service.description && <p>{service.description}</p>}
-                <span className="service-duration"><FaClock /> {service.duration} min</span>
-              </div>
-            ))}
-          </div>
-        )}
-        <button className="hero-cta centered" onClick={() => navigate('/signup')}>Book an Appointment</button>
       </section>
 
       <section className="landing-section faq">

@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, ReactNode } from 'react'
 import {
-  getAppointmentsByUser,
+  getMyAppointments,
   getAdminAppointments,
   updateAppointmentStatus,
   deleteAppointment as apiDeleteAppointment,
@@ -62,7 +62,7 @@ interface AppointmentsContextType {
   deleteAppointment: (id: number) => Promise<ActionResult>
   filterByStatus: (status: AppointmentStatus | 'All') => Appointment[]
   searchAppointments: (query: string) => Appointment[]
-  fetchUserAppointments: (userId: string, options?: { silent?: boolean }) => Promise<void>
+  fetchUserAppointments: (options?: { silent?: boolean }) => Promise<void>
   cancelAppointment: (id: number) => Promise<{ success: boolean; message: string }>
   fetchAdminAppointments: (options?: { silent?: boolean }) => Promise<void>
   fetchArchivedAppointments: (options?: { silent?: boolean }) => Promise<void>
@@ -79,10 +79,10 @@ export function AppointmentsProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(false)
 
   // silent: refresh in the background (polling) without showing the loading state
-  const fetchUserAppointments = async (userId: string, options: { silent?: boolean } = {}) => {
+  const fetchUserAppointments = async (options: { silent?: boolean } = {}) => {
     if (!options.silent) setLoading(true)
     try {
-      const res = await getAppointmentsByUser(userId)
+      const res = await getMyAppointments()
       if (res.success) {
         const mapped = res.data.map((a: AppointmentData) => ({
           id: a.id,

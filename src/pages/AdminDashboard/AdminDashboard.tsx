@@ -1,8 +1,10 @@
+import { useEffect } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import AdminSidebar from '../../components/AdminSidebar/AdminSidebar'
 import AdminDashboardContent from '../../components/AdminDashboardContent/AdminDashboardContent'
 import './AdminDashboard.css'
 import { useConfirm } from '../../contexts/ConfirmContext'
+import { useServices } from '../../contexts/ServicesContext'
 
 interface AdminDashboardProps {
   onLogout: () => void
@@ -19,6 +21,10 @@ function AdminDashboard({ onLogout }: AdminDashboardProps) {
   const navigate = useNavigate()
   const confirm = useConfirm()
   const { tab } = useParams()
+  const { refreshServices } = useServices()
+
+  // Load services after sign-in (the API refuses them to visitors who are not logged in)
+  useEffect(() => { refreshServices() }, [])
 
   // Active tab lives in the URL so refresh and the Back button keep the page
   const activePage = (tab ?? 'dashboard') as AdminTab

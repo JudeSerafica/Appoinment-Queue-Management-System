@@ -1,19 +1,24 @@
 import API_BASE from './config'
+import { isEnvelope, newPayloadSession, openEnvelope, resetServerKey, sealBody } from './payloadCrypto'
 
 type JsonRecord = Record<string, unknown>
+
+interface RequestOptions {
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE'
+  /** Request body; encrypted before it is sent */
+  json?: unknown
+}
 
 export type ApiResult<T> =
   | { success: true; message: string; data: T }
   | { success: false; message: string }
 
 export interface AuthUser {
-  id: number
   name: string
   role: 'user' | 'admin'
 }
 
 export interface ProfileData {
-  id: number
   name: string
   email: string
   phone: string | null
@@ -121,19 +126,34 @@ const safeFailureMessage = (status: number): string => {
 
 async function request<T>(
   path: string,
-  init: RequestInit,
+  init: RequestOptions,
   select: (data: unknown) => T,
+  retried = false,
 ): Promise<ApiResult<T>> {
-  const headers = new Headers(init.headers)
+  const method = init.method ?? 'GET'
+  // A new AES key for this request, wrapped with the server's RSA key (see payloadCrypto.ts)
+  const session = await newPayloadSession()
+
+  const headers = new Headers()
   // CSRF protection: the API rejects data-changing requests without this header,
   // and other websites cannot add it to requests they send
   headers.set('X-Requested-With', 'AQMS')
+  headers.set('X-AQMS-Key', session.header)
   // ngrok's free plan shows a warning page instead of the API unless this header is sent.
   if (API_BASE.includes('ngrok')) headers.set('ngrok-skip-browser-warning', 'true')
 
+  // Request bodies are always encrypted; the Network tab shows only {"iv", "data"}
+  let requestBody: string | undefined
+  if (method !== 'GET') {
+    headers.set('Content-Type', 'application/json')
+    requestBody = await sealBody(session, init.json ?? {})
+  }
+
   // The login token is an HttpOnly cookie set by the API. JavaScript never sees it;
   // 'include' tells the browser to send it with every API request.
-  const response = await fetch(`${API_BASE}${path}`, { ...init, headers, credentials: 'include' })
+  const response = await fetch(`${API_BASE}${path}`, {
+    method, headers, body: requestBody, credentials: 'include',
+  })
 
   // Expired or invalid login: clear it and send the user back to sign in.
   // (/auth/* returns 401 for wrong credentials, so it is excluded.)
@@ -156,6 +176,14 @@ async function request<T>(
     throw new Error('The server returned an invalid response.')
   }
 
+  if (isEnvelope(body)) {
+    body = await openEnvelope(session, body)
+  } else if (isRecord(body) && body.code === 'payload_key' && !retried) {
+    // The server's key pair was replaced: fetch the new public key and try once more
+    resetServerKey()
+    return request(path, init, select, true)
+  }
+
   const envelope = requiredRecord(body, 'API')
   if (!response.ok || envelope.success !== true) {
     // Show the server's validation message (4xx) when it gives one; hide 5xx details
@@ -174,14 +202,11 @@ async function request<T>(
   }
 }
 
-const jsonHeaders = { 'Content-Type': 'application/json' }
-
 const selectUser = (value: unknown): AuthUser => {
   const user = requiredRecord(value, 'user')
   const role = user.role
   if (role !== 'user' && role !== 'admin') throw new Error('Invalid user role in API response')
   return {
-    id: numberField(user, 'id'),
     name: stringField(user, 'name'),
     role,
   }
@@ -190,7 +215,6 @@ const selectUser = (value: unknown): AuthUser => {
 const selectProfile = (value: unknown): ProfileData => {
   const profile = requiredRecord(value, 'profile')
   return {
-    id: numberField(profile, 'id'),
     name: stringField(profile, 'name'),
     email: stringField(profile, 'email'),
     phone: typeof profile.phone === 'string' ? profile.phone : null,
@@ -238,8 +262,7 @@ const noData = (_value: unknown): null => null
 export const login = (credentials: LoginCredentials) =>
   request('/auth/login', {
     method: 'POST',
-    headers: jsonHeaders,
-    body: JSON.stringify(credentials),
+    json: credentials,
   }, value => ({ user: selectUser(requiredRecord(value, 'login').user) }))
 
 // Asks the API to delete the HttpOnly session cookie
@@ -249,8 +272,7 @@ export const logout = () =>
 export const register = (userData: RegisterData) =>
   request('/auth/register', {
     method: 'POST',
-    headers: jsonHeaders,
-    body: JSON.stringify(userData),
+    json: userData,
   }, noData)
 
 // User
@@ -260,19 +282,18 @@ export const getProfile = () =>
 export const updateProfile = (data: ProfileUpdate) =>
   request('/users/profile', {
     method: 'PUT',
-    headers: jsonHeaders,
-    body: JSON.stringify(data),
+    json: data,
   }, selectProfile)
 
 // Appointments
-export const getAppointmentsByUser = (userId: string) =>
-  request(`/appointments/user/${encodeURIComponent(userId)}`, {}, value => recordList(value, selectAppointment))
+// The signed-in user's appointments; the server takes the user from the session cookie
+export const getMyAppointments = () =>
+  request('/appointments/mine', {}, value => recordList(value, selectAppointment))
 
 export const createAppointment = (data: AppointmentCreate) =>
   request('/appointments', {
     method: 'POST',
-    headers: jsonHeaders,
-    body: JSON.stringify(data),
+    json: data,
   }, value => {
     const record = requiredRecord(value, 'appointment')
     return {
@@ -287,15 +308,13 @@ export const createAppointment = (data: AppointmentCreate) =>
 export const updateAppointmentStatus = (id: number, status: string) =>
   request('/appointments', {
     method: 'PUT',
-    headers: jsonHeaders,
-    body: JSON.stringify({ id, status }),
+    json: { id, status },
   }, noData)
 
 export const deleteAppointment = (id: number) =>
   request('/appointments', {
     method: 'DELETE',
-    headers: jsonHeaders,
-    body: JSON.stringify({ id }),
+    json: { id },
   }, noData)
 
 export const getArchivedAppointments = () =>
@@ -305,8 +324,7 @@ export const getArchivedAppointments = () =>
 export const cancelAppointment = (id: number) =>
   request('/appointments/cancel', {
     method: 'PUT',
-    headers: jsonHeaders,
-    body: JSON.stringify({ id }),
+    json: { id },
   }, noData)
 
 export interface QueueStatusData {
@@ -338,8 +356,7 @@ export const changePassword = (
 ) =>
   request('/users/password', {
     method: 'PUT',
-    headers: jsonHeaders,
-    body: JSON.stringify(data),
+    json: data,
   }, noData)
 
 // Services
@@ -349,15 +366,13 @@ export const getServices = () =>
 export const createService = (data: ServiceWrite) =>
   request('/services', {
     method: 'POST',
-    headers: jsonHeaders,
-    body: JSON.stringify(data),
+    json: data,
   }, value => ({ service_id: selectId(value, 'service_id') }))
 
 export const updateService = (data: ServiceUpdate) =>
   request('/services', {
     method: 'PUT',
-    headers: jsonHeaders,
-    body: JSON.stringify(data),
+    json: data,
   }, noData)
 
 // Slots
@@ -371,22 +386,19 @@ export const getAdminSlots = () =>
 export const createSlot = (data: SlotCreate) =>
   request('/slots', {
     method: 'POST',
-    headers: jsonHeaders,
-    body: JSON.stringify(data),
+    json: data,
   }, value => ({ slot_id: selectId(value, 'slot_id') }))
 
 export const deleteService = (id: number) =>
   request('/services', {
     method: 'DELETE',
-    headers: jsonHeaders,
-    body: JSON.stringify({ id }),
+    json: { id },
   }, noData)
 
 export const deleteSlot = (id: number) =>
   request('/slots', {
     method: 'DELETE',
-    headers: jsonHeaders,
-    body: JSON.stringify({ id }),
+    json: { id },
   }, noData)
 
 // Admin

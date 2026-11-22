@@ -31,12 +31,9 @@ function DashboardContent({ activePage, userFullName, onNavigate, onNameChange }
   const [loadedOnce, setLoadedOnce] = useState(false)
 
   useEffect(() => {
-    const user = JSON.parse(localStorage.getItem('user') || '{}')
-    if (user?.id) {
-      // Only show the skeleton on the first load; later tab changes refresh quietly
-      fetchUserAppointments(String(user.id), { silent: loadedOnce })
-        .finally(() => setLoadedOnce(true))
-    }
+    // Only show the skeleton on the first load; later tab changes refresh quietly
+    fetchUserAppointments({ silent: loadedOnce })
+      .finally(() => setLoadedOnce(true))
   }, [activePage])
 
   const active = appointments.filter(isActiveAppointment).sort(bySchedule)

@@ -41,12 +41,10 @@ function QueueStatus({ onViewPastAppointment, onBookNew }: QueueStatusProps) {
   const previousStatus = useRef<Record<number, string>>({})
 
   const refresh = useCallback(async (silent: boolean) => {
-    const user = JSON.parse(localStorage.getItem('user') || '{}')
-    if (!user?.id) return
     if (!silent) setRefreshing(true)
     try {
       const [, queueRes] = await Promise.all([
-        fetchUserAppointments(String(user.id), { silent: true }),
+        fetchUserAppointments({ silent: true }),
         getQueueStatus(),
       ])
       if (queueRes.success) {
